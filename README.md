@@ -35,9 +35,9 @@ tools/host/        scripts run on the host (called by the justfile)
 tools/bin/         ws-* scripts run in the container
 tools/shell/       commands of the interactive shell
 tools/git-hooks/   git hooks, enabled by `just setup`
-ruff.toml, .clang-tidy, .pre-commit-config.yaml
-                   settings of the code checks
-config/            DDS configuration
+ruff.toml, .clang-tidy, .pre-commit-config.yaml, .editorconfig
+                   settings of the code checks and of the editor
+config/            Cyclone DDS and internet-forward templates; local copies from setup
 src/               the ROS packages
 ```
 
@@ -71,6 +71,23 @@ which git ignores, so each machine keeps its own. `just setup <name>` chooses
 it by hand. Set `WS_DEVICE=<name>` to use another device for one command.
 Values in an optional `.env` override both `project.env` and the device file
 on this machine only.
+
+`just setup` also copies local config from templates (gitignored):
+
+- `config/cyclone-dds.xml` — pin the network interface, set `AllowMulticast`
+  to `spdp` on Wi‑Fi, or add unicast peers
+- `config/forwarding.env` — `WAN_IF` (internet) and `LAN_IF` (toward the robot)
+
+To share this machine's internet with devices on `LAN_IF`:
+
+```bash
+# edit config/forwarding.env, then:
+just forward on
+# on the robot, point the default route at this machine's LAN address
+just forward off
+```
+
+The rules last until reboot or `just forward off`. Templates are left alone.
 
 To add a device, copy an existing `.env` file and edit it.
 
@@ -142,11 +159,14 @@ repositories:
     version: v1.6.0
 ```
 
-`just image` imports these repositories, installs their dependencies with
-rosdep and builds them into `/opt/ws-deps/install`, which every shell sources
-between ROS and the workspace. Then it installs the dependencies of the
-packages in `src/`. A workspace package uses a `deps.repos` package like any
-other: by naming it in `package.xml`.
+`just image` imports these repositories with vcstool, installs their
+dependencies with rosdep and builds them into `/opt/ws-deps/install`, which
+every shell sources between ROS and the workspace. Then it installs the
+dependencies of the packages in `src/`. A workspace package uses a
+`deps.repos` package like any other: by naming it in `package.xml`.
+
+`just build` only builds `src/`. It does not run `vcs update`. To change a
+third-party pin, edit `version` in `deps.repos` and run `just image` again.
 
 The layers of the image are rebuilt only when their inputs change:
 `deps.repos` for the third-party build, the `package.xml`, `apt_packages.txt`

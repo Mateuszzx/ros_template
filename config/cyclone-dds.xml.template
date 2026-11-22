@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Cyclone DDS for this machine. Copied from cyclone-dds.xml.template by
+  `just setup`. Edit freely; this file is gitignored.
+
+  CYCLONEDDS_URI points here. Defaults work on one machine (loopback peer)
+  and still discover others on the LAN via multicast.
+
+  Common edits on a robot or a multi-NIC PC:
+    - Uncomment NetworkInterface and set the name of the link that faces
+      the other machines (ip -br link).
+    - Prefer AllowMulticast spdp on Wi‑Fi: discovery uses multicast, data
+      uses unicast.
+-->
+<CycloneDDS xmlns="https://cdds.io/config"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="https://cdds.io/config
+              https://raw.githubusercontent.com/eclipse-cyclonedds/cyclonedds/master/etc/cyclonedds.xsd">
+  <Domain Id="any">
+    <General>
+      <!--
+      <Interfaces>
+        <NetworkInterface name="wlan0"/>
+      </Interfaces>
+      -->
+      <!-- false | spdp | true. Default: full multicast when the interface allows it. -->
+      <!-- <AllowMulticast>spdp</AllowMulticast> -->
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>100</MaxAutoParticipantIndex>
+      <Peers>
+        <Peer address="127.0.0.1"/>
+        <!-- <Peer address="192.168.0.10"/> -->
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

@@ -58,6 +58,25 @@ fi
 echo "${device}" >"${WS_HOST_ROOT}/.device"
 WS_DEVICE="${device}" ws_load_config
 
+# Per-machine config: copy each template once so it can be edited locally.
+copy_local_config() {
+    local template="$1" dest="$2"
+    if [ -f "${dest}" ]; then
+        printf '%s' "already present (edit ${dest#"${WS_HOST_ROOT}/"})"
+        return
+    fi
+    [ -f "${template}" ] || ws_die "missing ${template#"${WS_HOST_ROOT}/"}"
+    cp "${template}" "${dest}"
+    printf '%s' "created from template (edit ${dest#"${WS_HOST_ROOT}/"})"
+}
+
+dds_status="$(copy_local_config \
+    "${WS_HOST_ROOT}/config/cyclone-dds.xml.template" \
+    "${WS_HOST_ROOT}/config/cyclone-dds.xml")"
+forward_status="$(copy_local_config \
+    "${WS_HOST_ROOT}/config/forwarding.env.template" \
+    "${WS_HOST_ROOT}/config/forwarding.env")"
+
 # Use the hooks in tools/git-hooks, which run the pre-commit checks.
 hooks="not a git repository"
 if git -C "${WS_HOST_ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
@@ -70,6 +89,8 @@ Device:    ${WS_DEVICE}
 Image:     ${PROJECT}-ws:${WS_DEVICE}  (from ${BASE_IMAGE})
 Container: ${PROJECT}
 Packages:  ${PACKAGES:-all}
+DDS:       ${dds_status}
+Forward:   ${forward_status}
 Git hooks: ${hooks}
 
 Next:

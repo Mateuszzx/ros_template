@@ -3,6 +3,9 @@
 #
 # Inside the container (`just shell`) use the shell commands instead:
 #   build, clean, format, lint, tests, bags, ros2 launch
+#
+# deps.repos (vcstool) is applied by `just image`, not by `just build`.
+# After changing a pin there, run `just image` again.
 
 # List the recipes
 default:
@@ -12,7 +15,7 @@ default:
 setup device="":
     tools/host/setup {{device}}
 
-# Build the image, including every dependency of the device's packages
+# Build the image: vcs import of deps.repos, rosdep, underlay, workspace deps
 image *args:
     tools/host/image {{args}}
 
@@ -29,7 +32,7 @@ down:
 shell:
     tools/host/exec
 
-# Build the device's packages, or only the ones named
+# Build the device's packages in src/ (not deps.repos; that is `just image`)
 build *packages:
     tools/host/exec ws-build {{packages}}
 
@@ -64,6 +67,10 @@ stack:
 # Start the default launch at boot (systemd): just autostart on | off | status | logs
 autostart action="status":
     tools/host/autostart {{action}}
+
+# Share this machine's internet with the robot link: just forward on | off | status
+forward action="status":
+    tools/host/forward {{action}}
 
 # Run any command with ROS and the workspace sourced: just run ros2 topic list
 run +command:

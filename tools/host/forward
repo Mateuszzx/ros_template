@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Share this machine's internet (WAN_IF) with devices on LAN_IF: IPv4
+# forwarding and NAT masquerade. Runtime only; reboot clears the rules.
+#
+# Usage: tools/host/forward [on|off|status]
+# Interfaces come from config/forwarding.env (created by `just setup`).
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+env_file="${WS_HOST_ROOT}/config/forwarding.env"
+template="${WS_HOST_ROOT}/config/forwarding.env.template"
+state_file="/run/${PROJECT}-forward.env"
+mark="${PROJECT}-forward"
+
+ensure_root() {
+    if [ "$(id -u)" -ne 0 ]; then
+        # sudo does not take NAME=value as a command; env forwards them.
+        exec sudo -- env PROJECT="${PROJECT}" WS_HOST_ROOT="${WS_HOST_ROOT}" \
+            bash "${BASH_SOURCE[0]}" "$@"
+    fi
+}
+
+load_forward_env() {
+    [ -f "${env_file}" ] ||
+        ws_die "missing ${env_file#"${WS_HOST_ROOT}/"}. Run: just setup
+(or copy ${template#"${WS_HOST_ROOT}/"})"
+    # shellcheck disable=SC1090
+    set -a
+    # shellcheck source=/dev/null
+    source "${env_file}"
+    set +a
+    [ -n "${WAN_IF:-}" ] && [ -n "${LAN_IF:-}" ] ||
+        ws_die "set WAN_IF and LAN_IF in ${env_file#"${WS_HOST_ROOT}/"}"
+    ip link show "${WAN_IF}" >/dev/null 2>&1 ||
+        ws_die "WAN_IF '${WAN_IF}' does not exist. Interfaces: $(ip -br link | awk '{print $1}' | tr '\n' ' ')"
+    ip link show "${LAN_IF}" >/dev/null 2>&1 ||
+        ws_die "LAN_IF '${LAN_IF}' does not exist. Interfaces: $(ip -br link | awk '{print $1}' | tr '\n' ' ')"
+
+    if [ -z "${LAN_SUBNET:-}" ]; then
+        LAN_SUBNET="$(ip -4 -o addr show dev "${LAN_IF}" | awk '{print $4; exit}')"
+        [ -n "${LAN_SUBNET}" ] ||
+            ws_die "LAN_IF '${LAN_IF}' has no IPv4 address. Set one, or set LAN_SUBNET in ${env_file#"${WS_HOST_ROOT}/"}"
+    fi
+}
+
+rule_del() {
+    iptables "$@" 2>/dev/null || true
+}
+
+forward_off() {
+    local wan="" lan="" subnet=""
+    if [ -f "${state_file}" ]; then
+        # shellcheck disable=SC1090,SC1091
+        wan="$(. "${state_file}"; printf '%s' "${WAN_IF}")"
+        # shellcheck disable=SC1090,SC1091
+        lan="$(. "${state_file}"; printf '%s' "${LAN_IF}")"
+        # shellcheck disable=SC1090,SC1091
+        subnet="$(. "${state_file}"; printf '%s' "${LAN_SUBNET}")"
+    fi
+    if [ -n "${wan}" ] && [ -n "${lan}" ] && [ -n "${subnet}" ]; then
+        rule_del -t nat -D POSTROUTING -s "${subnet}" -o "${wan}" \
+            -m comment --comment "${mark}" -j MASQUERADE
+        rule_del -D FORWARD -i "${lan}" -o "${wan}" \
+            -m comment --comment "${mark}" -j ACCEPT
+        rule_del -D FORWARD -i "${wan}" -o "${lan}" \
+            -m conntrack --ctstate RELATED,ESTABLISHED \
+            -m comment --comment "${mark}" -j ACCEPT
+        echo "Removed forward rules (${lan} / ${subnet} -> ${wan})."
+    else
+        echo "No saved forward rules for ${PROJECT}."
+    fi
+    rm -f "${state_file}"
+}
+
+forward_on() {
+    load_forward_env
+    sysctl -w net.ipv4.ip_forward=1 >/dev/null
+    forward_off >/dev/null
+
+    iptables -t nat -A POSTROUTING -s "${LAN_SUBNET}" -o "${WAN_IF}" \
+        -m comment --comment "${mark}" -j MASQUERADE
+    iptables -A FORWARD -i "${LAN_IF}" -o "${WAN_IF}" \
+        -m comment --comment "${mark}" -j ACCEPT
+    iptables -A FORWARD -i "${WAN_IF}" -o "${LAN_IF}" \
+        -m conntrack --ctstate RELATED,ESTABLISHED \
+        -m comment --comment "${mark}" -j ACCEPT
+
+    cat >"${state_file}" <<EOF
+WAN_IF=${WAN_IF}
+LAN_IF=${LAN_IF}
+LAN_SUBNET=${LAN_SUBNET}
+EOF
+    chmod 644 "${state_file}"
+
+    gateway="$(ip -4 -o addr show dev "${LAN_IF}" | awk '{print $4; exit}' | cut -d/ -f1)"
+    echo "Forwarding ${LAN_IF} (${LAN_SUBNET}) out ${WAN_IF}."
+    echo "On the other device, for this session:"
+    if [ -n "${gateway}" ]; then
+        echo "  sudo ip route replace default via ${gateway}"
+    else
+        echo "  sudo ip route replace default via <this machine's address on ${LAN_IF}>"
+    fi
+    printf "  printf 'nameserver 1.1.1.1\\\\n' | sudo tee /etc/resolv.conf\\n"
+    echo "Stop with: just forward off"
+}
+
+forward_status() {
+    if [ -f "${state_file}" ]; then
+        # shellcheck disable=SC1090
+        . "${state_file}"
+        echo "on: ${LAN_IF} (${LAN_SUBNET}) -> ${WAN_IF}"
+        iptables -t nat -S POSTROUTING 2>/dev/null | grep -F "${mark}" || true
+        iptables -S FORWARD 2>/dev/null | grep -F "${mark}" || true
+    else
+        echo "off"
+        if [ -f "${env_file}" ]; then
+            echo "Config: ${env_file#"${WS_HOST_ROOT}/"} (just forward on)"
+        else
+            echo "No ${env_file#"${WS_HOST_ROOT}/"}. Run: just setup"
+        fi
+    fi
+}
+
+case "${1:-status}" in
+    on)
+        ensure_root "$@"
+        forward_on
+        ;;
+    off)
+        if [ -f "${state_file}" ]; then
+            ensure_root "$@"
+            forward_off
+        else
+            echo "No saved forward rules for ${PROJECT}."
+        fi
+        ;;
+    status)
+        forward_status
+        ;;
+    *)
+        ws_die "usage: just forward [on|off|status]"
+        ;;
+esac

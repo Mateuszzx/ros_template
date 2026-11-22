@@ -12,6 +12,10 @@
 # Local overrides of project.env and the device file
 /.env
 
+# Per-machine config (copied from the templates by `just setup`)
+/config/cyclone-dds.xml
+/config/forwarding.env
+
 # Python
 __pycache__/
 *.py[cod]
