@@ -1,0 +1,46 @@
+# >>> ros_ws_tools docker zsh (managed) >>>
+# Fish-like UX (autosuggest + colors + fzf) with host-style prompt:
+#   user@host ~/c/path (branch)>
+export ZSH="${ZSH:-$HOME/.oh-my-zsh}"
+ZSH_THEME=""   # custom prompt.zsh below (not an OMZ theme name)
+plugins=(git zsh-autosuggestions zsh-syntax-highlighting)
+
+CASE_SENSITIVE="true"
+DISABLE_UPDATE_PROMPT="true"
+DISABLE_AUTO_UPDATE="true"
+
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=244'
+
+# Sync git prompt (async output is empty after bash-emulate workspace hooks).
+zstyle ':omz:alpha:lib:git' async-prompt no
+
+if [ -s "$ZSH/oh-my-zsh.sh" ]; then
+  # shellcheck disable=SC1091
+  source "$ZSH/oh-my-zsh.sh"
+fi
+
+# Prompt: collapsed path + (branch) like host shells
+if [ -f "${ZSH}/custom/prompt.zsh" ]; then
+  # shellcheck disable=SC1091
+  source "${ZSH}/custom/prompt.zsh"
+fi
+
+# Vendored fzf shell integration (Debian often strips /usr/share/doc examples).
+_FZF_SHELL="${ZSH}/custom/fzf"
+if [ -f "${_FZF_SHELL}/key-bindings.zsh" ]; then
+  # shellcheck disable=SC1091
+  source "${_FZF_SHELL}/key-bindings.zsh"
+elif [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ]; then
+  # shellcheck disable=SC1091
+  source /usr/share/doc/fzf/examples/key-bindings.zsh
+fi
+if [ -f "${_FZF_SHELL}/completion.zsh" ]; then
+  # shellcheck disable=SC1091
+  source "${_FZF_SHELL}/completion.zsh"
+elif [ -f /usr/share/doc/fzf/examples/completion.zsh ]; then
+  # shellcheck disable=SC1091
+  source /usr/share/doc/fzf/examples/completion.zsh
+fi
+unset _FZF_SHELL
+# <<< ros_ws_tools docker zsh (managed) <<<

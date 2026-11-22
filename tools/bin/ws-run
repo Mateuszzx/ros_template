@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run a command with ROS and the built workspace sourced.
+#
+# Usage: ws-run <command> [arguments]
+# Example, from the host: docker exec <container> ws-run ros2 topic list
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+
+[ $# -gt 0 ] || ws_die "usage: ws-run <command> [arguments]"
+
+ws_ensure_ros
+exec "$@"

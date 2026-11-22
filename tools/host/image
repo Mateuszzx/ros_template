@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Build the image for the selected device.
+#
+# Usage: tools/host/image [docker compose build arguments]
+set -euo pipefail
+
+HOST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=env.bash
+source "${HOST_DIR}/env.bash"
+ws_load_config
+
+# Pull the base image first so a Docker Hub failure can fall back to the mirror.
+# Not when the device's platform is another one than this machine's (an arm64
+# device built on a PC): a plain pull would fetch this machine's variant, and
+# the build fetches the right one by itself.
+platform="$("${HOST_DIR}/compose" config | sed -n 's/^[[:space:]]*platform:[[:space:]]*//p' | head -n 1)"
+native="linux/$(docker version --format '{{.Server.Arch}}')"
+if [ -n "${platform}" ] && [ "${platform}" != "${native}" ]; then
+    ws_log "Building for ${platform} on ${native}: this runs under emulation and is slow"
+elif ! docker image inspect "${BASE_IMAGE}" >/dev/null 2>&1; then
+    ws_log "Pulling ${BASE_IMAGE}..."
+    if ! docker pull "${BASE_IMAGE}"; then
+        case "${BASE_IMAGE}" in
+            */*) mirror="mirror.gcr.io/${BASE_IMAGE}" ;;
+            *) mirror="mirror.gcr.io/library/${BASE_IMAGE}" ;;
+        esac
+        ws_log "Docker Hub failed, trying ${mirror}"
+        docker pull "${mirror}"
+        docker tag "${mirror}" "${BASE_IMAGE}"
+    fi
+fi
+
+ws_log "Building ${PROJECT}-ws:${WS_DEVICE} (packages: ${PACKAGES:-all})"
+exec "${HOST_DIR}/compose" build "$@"

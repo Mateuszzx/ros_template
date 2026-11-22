@@ -1,0 +1,77 @@
+# Checks that the git pre-commit hook runs on the staged files. `just setup`
+# enables the hook (tools/git-hooks/pre-commit).
+#
+# To run them on every file:  just run pre-commit run --all-files
+#
+# Every hook uses a tool installed in the workspace image, at the version set
+# in docker/python-tools.txt, so the hooks download nothing when they run.
+# clang-tidy is not a hook, because it needs a built workspace; `lint` runs it.
+
+# Vendored fzf shell scripts are kept as published.
+exclude: ^docker/zsh/fzf/
+
+repos:
+  - repo: local
+    hooks:
+      - id: trailing-whitespace
+        name: trim trailing whitespace
+        entry: trailing-whitespace-fixer
+        language: system
+        types: [text]
+
+      - id: end-of-file-fixer
+        name: fix end of files
+        entry: end-of-file-fixer
+        language: system
+        types: [text]
+
+      - id: check-merge-conflict
+        name: check for merge conflict markers
+        entry: check-merge-conflict
+        language: system
+        types: [text]
+
+      - id: check-added-large-files
+        name: check for added large files
+        entry: check-added-large-files
+        language: system
+
+      - id: check-yaml
+        name: check yaml
+        entry: check-yaml
+        language: system
+        types: [yaml]
+
+      - id: check-xml
+        name: check xml
+        entry: check-xml
+        language: system
+        types: [xml]
+
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --force-exclude --fix
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      # ws-run sources ROS and the workspace, where ty looks up the imports.
+      - id: ty
+        name: ty check
+        entry: ws-run ty check
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: clang-format
+        name: clang-format
+        entry: clang-format -i
+        language: system
+        types_or: [c, c++]

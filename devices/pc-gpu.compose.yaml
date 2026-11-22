@@ -1,0 +1,8 @@
+# Added on top of compose.yaml when the device is `pc-gpu`.
+services:
+  ws:
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,graphics
+      __GLX_VENDOR_LIBRARY_NAME: nvidia

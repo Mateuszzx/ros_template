@@ -1,0 +1,14 @@
+# Source dependencies: ROS packages that are not available from apt.
+#
+# `just image` imports these repositories with vcstool and builds the packages
+# the device needs into the image, where the workspace finds them like any
+# installed package. A device with PACKAGES set gets only the ones its
+# packages depend on, so declare the dependency in a package.xml as usual.
+#
+# Pin every entry to a tag or a commit. A branch name is resolved only once,
+# when the image layer is first built.
+repositories:
+  better_launch:
+    type: git
+    url: https://github.com/dfki-ric/better_launch.git
+    version: v1.6.0

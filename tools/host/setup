@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Select the device this machine is and check that Docker is ready for it.
+#
+# Usage: tools/host/setup [device]
+# Without a device, it is detected: jetson or rpi from the board's model name,
+# and on a PC pc-gpu (NVIDIA driver present) or pc.
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+
+# Print the device this machine looks like, or nothing.
+detect_device() {
+    local model=""
+    if [ -r /proc/device-tree/model ]; then
+        model="$(tr -d '\0' </proc/device-tree/model)"
+    fi
+    case "${model}" in
+        *Jetson*) echo jetson ;;
+        *"Raspberry Pi"*) echo rpi ;;
+        *)
+            if [ "$(uname -m)" = "x86_64" ]; then
+                if command -v nvidia-smi >/dev/null 2>&1; then
+                    echo pc-gpu
+                else
+                    echo pc
+                fi
+            fi
+            ;;
+    esac
+}
+
+device="${1:-}"
+
+if [ -z "${device}" ]; then
+    device="$(detect_device)"
+    [ -n "${device}" ] || ws_die "cannot detect the device. Run: just setup <device>
+Available: $(ws_list_devices | tr '\n' ' ')"
+fi
+
+[ -f "${WS_HOST_ROOT}/devices/${device}.env" ] ||
+    ws_die "unknown device '${device}'. Available: $(ws_list_devices | tr '\n' ' ')"
+
+command -v docker >/dev/null 2>&1 ||
+    ws_die "Docker is not installed. See https://docs.docker.com/engine/install/"
+docker compose version >/dev/null 2>&1 ||
+    ws_die "'docker compose' is not available. Install the Docker Compose plugin."
+docker info >/dev/null 2>&1 ||
+    ws_die "cannot reach the Docker daemon. Is it running, and is $(id -un) in the docker group?"
+
+override="${WS_HOST_ROOT}/devices/${device}.compose.yaml"
+if [ -f "${override}" ] && grep -q 'runtime: *nvidia' "${override}" &&
+    ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; then
+    ws_die "device '${device}' needs the NVIDIA container runtime, which Docker does not have.
+Install the NVIDIA Container Toolkit, or run: just setup pc"
+fi
+
+echo "${device}" >"${WS_HOST_ROOT}/.device"
+WS_DEVICE="${device}" ws_load_config
+
+# Use the hooks in tools/git-hooks, which run the pre-commit checks.
+hooks="not a git repository"
+if git -C "${WS_HOST_ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "${WS_HOST_ROOT}" config core.hooksPath tools/git-hooks
+    hooks="tools/git-hooks (pre-commit checks on every commit)"
+fi
+
+cat <<EOF
+Device:    ${WS_DEVICE}
+Image:     ${PROJECT}-ws:${WS_DEVICE}  (from ${BASE_IMAGE})
+Container: ${PROJECT}
+Packages:  ${PACKAGES:-all}
+Git hooks: ${hooks}
+
+Next:
+  just image    build the image
+  just up       start the container
+  just build    build the workspace
+EOF

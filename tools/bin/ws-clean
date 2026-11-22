@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Remove build artifacts.
+#
+# Usage: ws-clean [query ...]
+# With queries, removes build/ and install/ of the matching packages only.
+# Without, removes build/, install/ and log/.
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+cd "${WS_ROOT}"
+
+if [ $# -eq 0 ]; then
+    echo "Cleaning all build artifacts."
+    rm -rf build install log
+    echo "Done."
+    exit 0
+fi
+
+selection="$(ws_select_packages --no-deps "$@")"
+[ -n "${selection}" ] || ws_die "the query did not match any packages"
+
+echo "Packages to clean:"
+while IFS=: read -r name _path; do
+    echo "  - ${name}"
+    rm -rf "build/${name}" "install/${name}"
+done <<<"${selection}"
+
+echo "Done."

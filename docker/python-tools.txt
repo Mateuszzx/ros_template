@@ -1,0 +1,8 @@
+# Python tools installed in the image, used by `lint`, `format` and the git
+# pre-commit hook. The versions are pinned so that rebuilding the image does
+# not change what the checks report. To upgrade, change a version here and run
+# `just image`.
+ruff==0.17.6
+ty==0.0.107
+pre-commit==4.7.0
+pre-commit-hooks==6.0.0

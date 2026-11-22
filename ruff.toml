@@ -1,0 +1,9 @@
+# Python lint and format settings, used by `lint` and `format`.
+
+# Kept with the other workspace caches, which git and Docker ignore.
+cache-dir = ".cache/ruff"
+
+[lint]
+# Added to ruff's default rules: import order (I), likely bugs (B) and
+# outdated syntax (UP).
+extend-select = ["I", "B", "UP"]

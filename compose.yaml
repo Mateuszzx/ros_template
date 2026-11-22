@@ -1,0 +1,48 @@
+# Workspace container, the same for every device. Device differences live in
+# devices/<device>.env and the optional devices/<device>.compose.yaml.
+#
+# Run this through tools/host/compose (or `just`), which exports the variables
+# used below from project.env, the selected device file and an optional .env.
+services:
+  ws:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE}
+        ROS_DISTRO: ${ROS_DISTRO}
+        RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION}
+        PACKAGES: ${PACKAGES:-}
+        ROSDEP_SKIP_KEYS: ${ROSDEP_SKIP_KEYS:-}
+        WS_USER: ${PROJECT}
+        WS_UID: ${WS_UID}
+        WS_GID: ${WS_GID}
+        WS_SHELL: ${WS_SHELL}
+    image: ${PROJECT}-ws:${WS_DEVICE}
+    container_name: ${PROJECT}
+    hostname: ${PROJECT}
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    # The container's main process is an idle login shell. It ignores SIGTERM,
+    # which makes `down` wait for the kill timeout, but exits on SIGHUP.
+    stop_signal: SIGHUP
+    network_mode: host
+    privileged: true
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}
+      DISPLAY: ${DISPLAY:-:0}
+      WS_DEVICE: ${WS_DEVICE}
+      WS_DEFAULT_PACKAGES: ${PACKAGES:-}
+      WS_LAUNCH: ${LAUNCH:-}
+    volumes:
+      # The target must match WS_ROOT in docker/Dockerfile.
+      - .:/home/${PROJECT}/ros2_ws:rw
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - /dev:/dev
+      - /run/udev:/run/udev:ro
+    group_add:
+      - dialout
+      - video
+    device_cgroup_rules:
+      - "a *:* rwm"

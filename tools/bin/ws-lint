@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Check the code of the packages in src/.
+#   Python: ruff for lint rules and formatting, ty for types
+#   C/C++:  clang-tidy
+#
+# Usage: ws-lint [query ...]
+# A query selects every package whose name contains it. Without queries, every
+# package is checked. Exits non-zero when a check reports a problem.
+#
+# ruff is configured in ruff.toml, clang-tidy in .clang-tidy.
+#
+# ty finds imports through the sourced ROS environment (other workspace
+# packages and generated messages need a build). clang-tidy needs
+# build/<package>/compile_commands.json; packages without it are skipped.
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+ws_ensure_ros
+cd "${WS_ROOT}"
+
+selection="$(ws_select_packages --no-deps "$@")"
+[ -n "${selection}" ] || ws_die "no packages to check"
+
+# Succeeds when the directory holds a file with one of the given extensions.
+has_files() {
+    local dir="$1" names=() ext
+    shift
+    for ext in "$@"; do
+        names+=(-o -name "*.${ext}")
+    done
+    [ -n "$(find "${dir}" -type f \( "${names[@]:1}" \) -print -quit)" ]
+}
+
+# Print the files of a package that the build compiles: the entries of its
+# compile commands that lie in the package's source directory. That leaves out
+# generated code, which is compiled from build/.
+compiled_sources() {
+    python3 - "build/$1/compile_commands.json" "$2" <<'EOF'
+import json
+import os
+import sys
+
+database, package_dir = sys.argv[1], os.path.realpath(sys.argv[2]) + os.sep
+with open(database) as file:
+    entries = json.load(file)
+files = {os.path.realpath(os.path.join(e["directory"], e["file"])) for e in entries}
+print("\n".join(sorted(f for f in files if f.startswith(package_dir))))
+EOF
+}
+
+python_paths=()
+cpp_packages=()
+while IFS=: read -r name path; do
+    if has_files "${path}" py; then
+        python_paths+=("${path}")
+    fi
+    if has_files "${path}" c cc cpp cxx; then
+        cpp_packages+=("${name}:${path}")
+    fi
+done <<<"${selection}"
+
+# clang-tidy has to read the standard library headers of the compiler that
+# built the workspace. Left alone it takes the newest GCC directory on the
+# system, which can be one without the C++ headers.
+gcc_dir="$(dirname "$(gcc -print-libgcc-file-name)")"
+
+status=0
+
+if [ ${#python_paths[@]} -gt 0 ]; then
+    echo "ruff check:"
+    ruff check "${python_paths[@]}" || status=1
+    echo "ruff format --check:"
+    ruff format --check "${python_paths[@]}" || {
+        status=1
+        echo "Run 'format' to fix the formatting."
+    }
+    echo "ty check:"
+    ty check "${python_paths[@]}" || status=1
+fi
+
+for package in "${cpp_packages[@]}"; do
+    name="${package%%:*}"
+    path="${package#*:}"
+    echo "clang-tidy ${name}:"
+    if [ ! -f "build/${name}/compile_commands.json" ]; then
+        echo "skipped (no compile commands; run 'build ${name}' first)"
+        continue
+    fi
+    sources="$(compiled_sources "${name}" "${path}")"
+    if [ -z "${sources}" ]; then
+        echo "No compiled sources."
+        continue
+    fi
+    # One clang-tidy per file, as many at a time as there are CPUs. The sed
+    # drops the count of warnings in dependency headers, which are not shown.
+    if xargs -d '\n' -n 1 -P "$(nproc)" \
+        clang-tidy -p "build/${name}" --quiet --warnings-as-errors='*' \
+        --extra-arg="--gcc-install-dir=${gcc_dir}" \
+        <<<"${sources}" 2>&1 |
+        sed -E '/^[0-9]+ warnings?( and [0-9]+ errors?)? generated\.$/d'; then
+        echo "All checks passed!"
+    else
+        status=1
+    fi
+done
+
+if [ ${#python_paths[@]} -eq 0 ] && [ ${#cpp_packages[@]} -eq 0 ]; then
+    echo "No Python or C/C++ files to check."
+fi
+exit "${status}"

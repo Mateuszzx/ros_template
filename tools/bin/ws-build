@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Build workspace packages with colcon.
+#
+# Usage: ws-build [query ...]
+# A query selects every package whose name contains it, plus the workspace
+# packages those depend on. Without queries, the device's default packages
+# (WS_DEFAULT_PACKAGES) are built, or everything if that is empty.
+#
+# Dependencies are not installed here. They are part of the image: after
+# changing a package.xml, apt_packages.txt or requirements.txt, rebuild the
+# image with `just image` on the host.
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+ws_ensure_underlay
+cd "${WS_ROOT}"
+
+queries=("$@")
+if [ ${#queries[@]} -eq 0 ] && [ -n "${WS_DEFAULT_PACKAGES:-}" ]; then
+    read -r -a queries <<<"${WS_DEFAULT_PACKAGES}"
+fi
+
+selection="$(ws_select_packages "${queries[@]}")"
+[ -n "${selection}" ] || ws_die "the query did not match any packages"
+
+names=()
+while IFS=: read -r name _path; do
+    names+=("${name}")
+done <<<"${selection}"
+
+if [ ${#queries[@]} -gt 0 ]; then
+    echo "Packages to build:"
+    printf '  - %s\n' "${names[@]}"
+fi
+
+# CMake stores absolute paths. A build tree made under another path (on the
+# host, or before the workspace was moved) cannot be reused.
+here="$(pwd -P)"
+for cache in build/*/CMakeCache.txt; do
+    [ -f "${cache}" ] || continue
+    recorded="$(sed -n 's/^# For build in directory: //p' "${cache}" | head -1)"
+    [ -n "${recorded}" ] || continue
+    case "${recorded}" in
+        "${here}"/build/*) ;;
+        *)
+            pkg="$(basename "$(dirname "${cache}")")"
+            echo "Dropping stale CMake cache for ${pkg} (was ${recorded})"
+            rm -rf "build/${pkg}" "install/${pkg}"
+            ;;
+    esac
+done
+
+# ament_cmake_python expects build/<pkg>/ament_cmake_python/<pkg>/<pkg> to be a
+# symlink. After interface regeneration or a partial clean it can be a real
+# directory, and the build then fails with "existing path cannot be removed:
+# Is a directory". Remove only that path so the rest stays incremental.
+for name in "${names[@]}"; do
+    link="build/${name}/ament_cmake_python/${name}/${name}"
+    if [ -e "${link}" ] && [ ! -L "${link}" ]; then
+        echo "Clearing broken ament_cmake_python link for ${name}"
+        rm -rf "${link}"
+    fi
+done
+
+echo "Building packages..."
+colcon build --symlink-install --base-paths src --packages-select "${names[@]}" \
+    --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
+    --no-warn-unused-cli
+
+echo "Done."

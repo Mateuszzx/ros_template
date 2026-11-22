@@ -1,0 +1,5 @@
+# Added on top of compose.yaml when the device is `pc`.
+services:
+  ws:
+    environment:
+      LIBGL_ALWAYS_SOFTWARE: "1"

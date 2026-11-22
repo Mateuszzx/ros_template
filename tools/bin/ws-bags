@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Turn rosbag recording of launches on or off, or list the stored bags.
+#
+# Usage: ws-bags [on|off|status]
+# While recording is on, every launch started through ws-launch (`ros2 launch`
+# in a workspace shell, `just launch`, `just start`) is recorded.
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+# shellcheck source=../lib/bags.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/bags.bash"
+
+case "${1:-status}" in
+    on | 1 | enable)
+        mkdir -p "${WS_CACHE}"
+        echo 1 >"$(ws_bag_flag_file)"
+        echo "Rosbag recording ON"
+        echo "Keep using:  ros2 launch <pkg> <file> [args]"
+        echo "Bags:        ${WS_BAG_DIR}  (last ${WS_BAG_KEEP})"
+        ;;
+    off | 0 | disable)
+        mkdir -p "${WS_CACHE}"
+        echo 0 >"$(ws_bag_flag_file)"
+        echo "Rosbag recording OFF"
+        ;;
+    status)
+        if ws_bag_enabled; then
+            echo "Rosbag recording: ON  (keep ${WS_BAG_KEEP} in ${WS_BAG_DIR})"
+        else
+            echo "Rosbag recording: OFF"
+        fi
+        dirs=()
+        while IFS= read -r dir; do
+            [ -n "${dir}" ] && dirs+=("${dir}")
+        done < <(ws_bag_dirs)
+        if [ ${#dirs[@]} -eq 0 ]; then
+            echo "No bags yet."
+            exit 0
+        fi
+        echo "Stored bags:"
+        for i in "${!dirs[@]}"; do
+            printf '  %d  %s\n' $((i + 1)) "$(basename "${dirs[i]}")"
+        done
+        ;;
+    *)
+        echo "Usage: bags [on|off]" >&2
+        exit 2
+        ;;
+esac

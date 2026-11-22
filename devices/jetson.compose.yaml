@@ -1,0 +1,11 @@
+# Added on top of compose.yaml when the device is `jetson`.
+# Needs the NVIDIA Container Toolkit on the host (ships with JetPack).
+services:
+  ws:
+    # Native on the Jetson. On a PC it makes Docker build the image under
+    # emulation (and the Isaac ROS base image will not see a real GPU).
+    platform: linux/arm64
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all

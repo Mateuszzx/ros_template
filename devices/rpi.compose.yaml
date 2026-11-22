@@ -1,0 +1,6 @@
+# Added on top of compose.yaml when the device is `rpi`.
+services:
+  ws:
+    # Native on the Pi. On a PC it makes Docker build and run the image under
+    # emulation, which is slow but lets you try the device without the board.
+    platform: linux/arm64

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Run the device's default launch (LAUNCH in devices/<device>.env) in a
+# container of its own, in the foreground, until the launch exits or this
+# script is stopped. The autostart service runs this; `just stack` does the
+# same by hand.
+#
+# Usage: tools/host/stack [<package> <launch file> [arguments]]
+#
+# The container is the one compose.yaml describes, named <PROJECT>-stack, so
+# it does not need the development container (`just up`). It does need the
+# image and a built workspace.
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+name="${PROJECT}-stack"
+# One left behind by a crash or a power cut would block the name.
+docker rm -f "${name}" >/dev/null 2>&1 || true
+
+exec "${WS_HOST_ROOT}/tools/host/compose" run --rm --no-TTY --name "${name}" \
+    ws ws-launch "$@"

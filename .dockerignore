@@ -1,0 +1,11 @@
+# The image copies only docker/, tools/colcon/select_packages.py and the
+# dependency manifests under src/. The workspace is bind-mounted at runtime.
+.git
+.cache
+.device
+.env
+.vscode
+build
+install
+log
+**/__pycache__

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Git pre-commit hook: runs the checks of .pre-commit-config.yaml on the staged
+# files. `just setup` enables it by pointing core.hooksPath at this directory.
+#
+# The checks use the tools of the workspace image. A commit made in the
+# container runs them directly; a commit made on the host runs them through
+# tools/host/exec (the running container, or a one-shot from the image).
+set -euo pipefail
+
+hook=(pre-commit hook-impl --config=.pre-commit-config.yaml
+    --hook-type=pre-commit --hook-dir=tools/git-hooks --)
+
+# WS_ROOT is set by the image, so this is a commit made in the container.
+if [ -n "${WS_ROOT:-}" ] && command -v pre-commit >/dev/null 2>&1; then
+    exec "${hook[@]}" "$@"
+fi
+
+root="$(git rev-parse --show-toplevel)"
+
+# `git commit -a` and `git commit <paths>` stage into a temporary index, named
+# by GIT_INDEX_FILE. Pass it on, relative to the repository root so that the
+# path is also right in the container.
+forwarded=()
+if [ -n "${GIT_INDEX_FILE:-}" ]; then
+    forwarded+=("GIT_INDEX_FILE=${GIT_INDEX_FILE#"${root}/"}")
+fi
+if [ -t 2 ]; then
+    forwarded+=(PRE_COMMIT_COLOR=always)
+fi
+
+exec "${root}/tools/host/exec" env "${forwarded[@]}" "${hook[@]}" "$@"

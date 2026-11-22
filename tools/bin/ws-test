@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run the colcon tests and report the results.
+#
+# Usage: ws-test [query ...]
+# A query selects every package whose name contains it. Without queries, every
+# package is tested. Exits non-zero when a test fails.
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+ws_ensure_ros
+cd "${WS_ROOT}"
+
+[ -d build ] || ws_die "the workspace has not been built yet. Run 'build' first"
+
+select=()
+if [ $# -gt 0 ]; then
+    selection="$(ws_select_packages --no-deps "$@")"
+    [ -n "${selection}" ] || ws_die "the query did not match any packages"
+    select=(--packages-select)
+    while IFS=: read -r name _path; do
+        select+=("${name}")
+    done <<<"${selection}"
+fi
+
+echo "Running tests:"
+status=0
+colcon test --base-paths src "${select[@]}" || status=$?
+
+# Results are read per package so that a stale result of a package that was
+# not tested this time does not fail the run.
+if [ ${#select[@]} -gt 0 ]; then
+    for name in "${select[@]:1}"; do
+        [ -d "build/${name}" ] || continue
+        colcon test-result --test-result-base "build/${name}" --verbose || status=$?
+    done
+else
+    colcon test-result --test-result-base build --verbose || status=$?
+fi
+
+exit "${status}"

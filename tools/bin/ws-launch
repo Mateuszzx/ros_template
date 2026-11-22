@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# Start a launch file, recording a rosbag alongside it while recording is on.
+#
+# Usage: ws-launch [<package> <launch file> [arguments]]
+# Without arguments, starts the device's default launch (LAUNCH in
+# devices/<device>.env, passed to the container as WS_LAUNCH).
+#
+# Stops the launch cleanly on Ctrl+C, on SIGTERM (`docker stop`, systemd) and
+# when the terminal is closed.
+#
+# Recording is switched with `bags on` and `bags off`. Each recorded launch
+# gets a directory in WS_BAG_DIR:
+#   bag/       the rosbag
+#   bag.log    recorder output
+#   meta.txt   the launch command, host, start and end time
+#
+# What is recorded:
+#   config/rosbag.topics     one topic per line; without it, all topics
+#   config/rosbag.qos.yaml   QoS overrides, if present
+#   WS_BAG_ALL=1             include Image, CompressedImage and PointCloud2
+#   WS_BAG_ARGS              extra `ros2 bag record` arguments
+set -euo pipefail
+
+# shellcheck source=../lib/common.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.bash"
+# shellcheck source=../lib/bags.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/bags.bash"
+ws_ensure_ros
+
+if [ $# -eq 0 ]; then
+    [ -n "${WS_LAUNCH:-}" ] ||
+        ws_die "no launch given, and LAUNCH is not set for device '${WS_DEVICE:-unknown}'"
+    read -r -a default_launch <<<"${WS_LAUNCH}"
+    set -- "${default_launch[@]}"
+fi
+
+record=1
+ws_bag_enabled || record=0
+for arg in "$@"; do
+    case "${arg}" in
+        -h | --help) record=0 ;;
+    esac
+done
+
+# Start a command in the background, in a session of its own and with SIGINT
+# at its default. Its pid is in $! afterwards.
+#   - Its own session keeps the terminal's Ctrl+C away from it, so this script
+#     decides when the launch and the recorder are told to stop.
+#   - Bash starts background commands with SIGINT ignored, and a command that
+#     ignores SIGINT cannot be stopped with it.
+start_detached() {
+    python3 -c '
+import os, signal, sys
+os.setsid()
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])
+' "$@" &
+}
+
+# ── Recorder ─────────────────────────────────────────────────
+
+session=""
+bag_pid=""
+keep="${WS_BAG_KEEP}"
+[[ "${keep}" =~ ^[0-9]+$ ]] || keep=4
+
+# Name the session after the launch file: so101.launch.py -> so101.
+session_slug() {
+    local arg
+    for arg in "$@"; do
+        case "${arg}" in
+            -*) continue ;;
+        esac
+        arg="${arg##*/}"
+        arg="${arg%.launch.py}"
+        arg="${arg%.launch.xml}"
+        arg="${arg%.launch.yaml}"
+        printf '%s' "${arg//[^A-Za-z0-9._-]/_}"
+        return 0
+    done
+    printf 'launch'
+}
+
+# start_recorder <launch arguments>: create the session directory and start
+# `ros2 bag record` into it.
+start_recorder() {
+    mkdir -p "${WS_BAG_DIR}"
+    if [ "${keep}" -gt 0 ]; then
+        # Make room for the bag about to be recorded.
+        ws_prune_bags $((keep - 1))
+    fi
+
+    session="${WS_BAG_DIR}/$(date +%Y%m%d_%H%M%S)_$(session_slug "$@")"
+    mkdir -p "${session}"
+    {
+        printf 'ros2 launch'
+        printf ' %q' "$@"
+        printf '\n'
+        echo "started=$(date -Iseconds)"
+        echo "host=$(hostname 2>/dev/null || true)"
+        echo "ws=${WS_ROOT}"
+    } >"${session}/meta.txt"
+
+    local bag_argv=(bag record
+        --output "${session}/bag"
+        --storage "${WS_BAG_STORAGE}"
+        --disable-keyboard-controls
+        --node-name ws_rosbag_recorder)
+
+    local topics_file="${WS_BAG_TOPICS_FILE:-${WS_ROOT}/config/rosbag.topics}"
+    local topics=() line
+    if [ -f "${topics_file}" ]; then
+        while IFS= read -r line || [ -n "${line}" ]; do
+            line="${line%%#*}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            [ -n "${line}" ] && topics+=("${line}")
+        done <"${topics_file}"
+        if [ ${#topics[@]} -eq 0 ]; then
+            echo "ws-launch: ${topics_file} is empty, recording all topics" >&2
+        fi
+    fi
+    if [ ${#topics[@]} -gt 0 ]; then
+        bag_argv+=(--topics "${topics[@]}")
+    else
+        bag_argv+=(--all-topics)
+    fi
+
+    if [ "${WS_BAG_ALL}" != "1" ]; then
+        bag_argv+=(--exclude-topic-types
+            sensor_msgs/msg/Image
+            sensor_msgs/msg/CompressedImage
+            sensor_msgs/msg/PointCloud2)
+    fi
+    local qos_file="${WS_BAG_QOS_FILE:-${WS_ROOT}/config/rosbag.qos.yaml}"
+    if [ -f "${qos_file}" ]; then
+        bag_argv+=(--qos-profile-overrides-path "${qos_file}")
+    fi
+    if [ -n "${WS_BAG_ARGS}" ]; then
+        local extra_args
+        read -r -a extra_args <<<"${WS_BAG_ARGS}"
+        bag_argv+=("${extra_args[@]}")
+    fi
+
+    echo "Recording launch to ${session}/bag  (keeping last ${keep})"
+    start_detached ros2 "${bag_argv[@]}" >"${session}/bag.log" 2>&1
+    bag_pid=$!
+    sleep 0.4
+    if ! kill -0 "${bag_pid}" 2>/dev/null; then
+        echo "ws-launch: the recorder exited immediately (see ${session}/bag.log)" >&2
+        bag_pid=""
+    fi
+}
+
+# Stop the recorder's whole process group: SIGINT first so the bag is closed
+# properly, then SIGTERM and SIGKILL if it does not exit.
+stop_recorder() {
+    [ -n "${bag_pid}" ] || return 0
+    local pid="${bag_pid}"
+    bag_pid=""
+    kill -INT -- "-${pid}" 2>/dev/null || return 0
+    local i
+    for ((i = 0; i < 15; i++)); do
+        kill -0 "${pid}" 2>/dev/null || break
+        sleep 0.2
+    done
+    if kill -0 "${pid}" 2>/dev/null; then
+        kill -TERM -- "-${pid}" 2>/dev/null || true
+        sleep 0.4
+    fi
+    if kill -0 "${pid}" 2>/dev/null; then
+        kill -KILL -- "-${pid}" 2>/dev/null || true
+    fi
+    wait "${pid}" 2>/dev/null || true
+}
+
+# ── Launch ───────────────────────────────────────────────────
+
+if [ "${record}" -eq 1 ]; then
+    start_recorder "$@"
+fi
+
+start_detached ros2 launch "$@"
+launch_pid=$!
+
+# Ctrl+C (SIGINT), `docker stop` and systemd (SIGTERM) and a closed terminal
+# (SIGHUP) reach this script only. Each is handed to the launch as SIGINT,
+# which makes it shut its nodes down. A second one makes the launch escalate.
+trap 'kill -INT "${launch_pid}" 2>/dev/null' INT TERM HUP
+
+# Wait until the launch has exited. A wait that a signal cuts short reports the
+# signal instead, so keep waiting while the launch is alive. Afterwards ask
+# once more: 127 means the loop had already collected the launch's status.
+status=0
+while :; do
+    wait "${launch_pid}" && status=0 || status=$?
+    kill -0 "${launch_pid}" 2>/dev/null || break
+done
+final=0
+wait "${launch_pid}" 2>/dev/null && final=0 || final=$?
+[ "${final}" -eq 127 ] || status="${final}"
+trap - INT TERM HUP
+
+if [ -n "${session}" ]; then
+    stop_recorder
+    {
+        echo "ended=$(date -Iseconds)"
+        echo "exit=${status}"
+    } >>"${session}/meta.txt"
+    ws_prune_bags "${keep}"
+fi
+exit "${status}"

@@ -1,0 +1,14 @@
+# C/C++ checks run by `lint`. Every finding fails the lint, so enable a check
+# only when its findings should be fixed.
+---
+Checks: >
+  -*,
+  clang-diagnostic-*,
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*,
+  modernize-use-nullptr,
+  modernize-use-override
+# Report findings in the workspace's own headers, not in those of dependencies.
+HeaderFilterRegex: '.*/ros2_ws/src/.*'

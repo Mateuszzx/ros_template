@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Run a command in the workspace container.
+#
+# Usage: tools/host/exec [command [arguments]]
+# Without a command, opens the shell set as WS_SHELL in project.env.
+#
+# Uses the running development container when it is up (`just up`). Otherwise
+# starts a one-shot container from the image (`compose run`), so commands like
+# lint and format work without `just up`. The image still has to exist
+# (`just image`).
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+if [ $# -eq 0 ]; then
+    set -- "${WS_SHELL}" -l
+fi
+
+if [ "$(docker inspect --format '{{.State.Running}}' "${PROJECT}" 2>/dev/null || true)" = "true" ]; then
+    flags=(-i)
+    if [ -t 0 ] && [ -t 1 ]; then
+        flags=(-it)
+    fi
+    exec docker exec "${flags[@]}" "${PROJECT}" "$@"
+fi
+
+docker image inspect "${PROJECT}-ws:${WS_DEVICE}" >/dev/null 2>&1 ||
+    ws_die "image '${PROJECT}-ws:${WS_DEVICE}' does not exist. Run: just image"
+
+# A stopped development container would still hold the service's container_name
+# and block compose run; remove it. `just up` recreates it.
+if docker container inspect "${PROJECT}" >/dev/null 2>&1; then
+    docker rm -f "${PROJECT}" >/dev/null
+fi
+
+run_flags=(--rm --no-deps)
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+    run_flags+=(--no-TTY)
+fi
+
+exec "${WS_HOST_ROOT}/tools/host/compose" run "${run_flags[@]}" ws "$@"

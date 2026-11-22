@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Start the device's default launch when the machine boots, as a systemd
+# service that runs tools/host/stack.
+#
+# Usage: tools/host/autostart <on|off|status|logs|print>
+#   on      install the service, enable it at boot and start it now
+#   off     stop the service and remove it
+#   status  show whether it is installed and running
+#   logs    follow its output (the launch and its nodes)
+#   print   print the unit file without installing it
+#
+# The service is named <PROJECT>-stack and runs as the user who installs it.
+# `on` and `off` use sudo.
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+unit="${PROJECT}-stack.service"
+unit_file="/etc/systemd/system/${unit}"
+
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+print_unit() {
+    local docker
+    docker="$(command -v docker)"
+    cat <<EOF
+[Unit]
+Description=${PROJECT} ROS stack (device ${WS_DEVICE})
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$(id -un)
+WorkingDirectory=${WS_HOST_ROOT}
+ExecStart=${WS_HOST_ROOT}/tools/host/stack
+# Stop the container, not the docker client: ws-launch then shuts the nodes
+# down, with 20 seconds before the container is killed. Then wait for the
+# client, which exits with the launch's status once the container is gone.
+ExecStop=/bin/sh -c '${docker} stop -t 20 ${PROJECT}-stack >/dev/null 2>&1; while kill -0 \$\$MAINPID 2>/dev/null; do sleep 0.2; done'
+TimeoutStopSec=30
+# Remove a container that outlived the client. Usually there is none.
+ExecStopPost=-/bin/sh -c '${docker} rm -f ${PROJECT}-stack >/dev/null 2>&1'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+command -v systemctl >/dev/null 2>&1 || ws_die "systemd is not available on this machine"
+
+case "${1:-}" in
+    on)
+        docker image inspect "${PROJECT}-ws:${WS_DEVICE}" >/dev/null 2>&1 ||
+            ws_die "image ${PROJECT}-ws:${WS_DEVICE} does not exist. Run: just image"
+        [ -d "${WS_HOST_ROOT}/install" ] ||
+            ws_die "the workspace is not built. Run: just up && just build"
+        print_unit | as_root tee "${unit_file}" >/dev/null
+        as_root systemctl daemon-reload
+        as_root systemctl enable --now "${unit}"
+        echo "${unit} is enabled and started. Its launch: ${LAUNCH:-none}"
+        echo "Follow the output with: just autostart logs"
+        ;;
+    off)
+        if [ -f "${unit_file}" ]; then
+            as_root systemctl disable --now "${unit}" || true
+            as_root rm -f "${unit_file}"
+            as_root systemctl daemon-reload
+            echo "${unit} is stopped and removed."
+        else
+            echo "${unit} is not installed."
+        fi
+        ;;
+    status)
+        if [ -f "${unit_file}" ]; then
+            systemctl status "${unit}" --no-pager || true
+        else
+            echo "${unit} is not installed. Install it with: just autostart on"
+        fi
+        ;;
+    logs)
+        exec journalctl --unit "${unit}" --follow --lines 100
+        ;;
+    print)
+        print_unit
+        ;;
+    *)
+        ws_die "usage: just autostart <on|off|status|logs|print>"
+        ;;
+esac

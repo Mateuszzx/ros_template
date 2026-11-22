@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# docker compose for the selected device.
+#
+# Usage: tools/host/compose <docker compose arguments>
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+docker compose version >/dev/null 2>&1 ||
+    ws_die "'docker compose' is not available. Install the Docker Compose plugin."
+
+# Build settings carried over from ros_ws_tools: use the default buildx builder
+# on the default Docker context, and turn bake off when the host has no IPv6
+# default route. Set BUILDX_BUILDER or COMPOSE_BAKE yourself to override.
+if [ -z "${BUILDX_BUILDER:-}" ] && [ "$(docker context show 2>/dev/null || true)" = "default" ]; then
+    export BUILDX_BUILDER=default
+fi
+if [ -z "${COMPOSE_BAKE:-}" ] && ! ip -6 route show default 2>/dev/null | grep -qv unreachable; then
+    export COMPOSE_BAKE=false
+fi
+
+files=(-f "${WS_HOST_ROOT}/compose.yaml")
+if [ -f "${WS_HOST_ROOT}/devices/${WS_DEVICE}.compose.yaml" ]; then
+    files+=(-f "${WS_HOST_ROOT}/devices/${WS_DEVICE}.compose.yaml")
+fi
+
+cd "${WS_HOST_ROOT}"
+exec docker compose "${files[@]}" "$@"

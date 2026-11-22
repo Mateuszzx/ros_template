@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Show the ten largest objects in the current Git repository and its total size.
+#
+# Usage: git-du
+set -euo pipefail
+
+numfmt_bin="$(command -v gnumfmt || command -v numfmt)"
+
+# Turn "1.5MiB+20KiB" into an expression bc can add up.
+to_bytes() {
+    sed -e 's/bytes//g' -e 's/GiB/*1073741824/g' -e 's/MiB/*1048576/g' -e 's/KiB/*1024/g' -e 's/B//g'
+}
+
+table="$(
+    git rev-list --objects --all |
+        git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)' |
+        sed -n 's/^blob //p' |
+        sort --numeric-sort --key=2 |
+        cut -c 1-12,41- |
+        "${numfmt_bin}" --field=2 --to=iec-i --suffix=B --padding=7 --round=nearest
+)"
+
+echo ...
+echo "${table}" | tail -n 10
+
+total="$(echo "${table}" | awk '{ print $2 }' | paste -sd+ - | to_bytes | bc)"
+count="$(echo "${table}" | wc -l)"
+echo "$(echo "${total}" | "${numfmt_bin}" --to=iec-i --suffix=B --padding=20) total (${count} files)"
+
+pack_total="$(git count-objects -vH | sed -n 's/^size-pack: //p' | tr -d ' ' | to_bytes | bc)"
+echo "$(echo "${pack_total}" | "${numfmt_bin}" --to=iec-i --suffix=B --padding=20) of pack files (the download size, if no other branches were checked out since cloning)"
