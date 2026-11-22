@@ -1,7 +1,7 @@
 name: Publish images
 
 # Build selected device images and push them to GHCR (`just pull` on the
-# machine). Not on every push — run by hand from the Actions tab.
+# machine). A push never runs this. Start it by hand from the Actions tab.
 #
 #   Devices: rpi | pc | pc-gpu | jetson | ci
 #   Example input:  rpi pc
@@ -25,6 +25,9 @@ concurrency:
 jobs:
   matrix:
     name: Plan
+    # workflow_dispatch is the only trigger. This refuses a run if one is ever
+    # attached to a push.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.plan.outputs.include }}
@@ -53,6 +56,7 @@ jobs:
   publish:
     name: ${{ matrix.device }}
     needs: matrix
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -72,12 +76,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to NGC (Jetson / Isaac ROS base)
-        if: matrix.device == 'jetson' && secrets.NGC_API_KEY != ''
-        uses: docker/login-action@v3
-        with:
-          registry: nvcr.io
-          username: '$oauthtoken'
-          password: ${{ secrets.NGC_API_KEY }}
+        if: matrix.device == 'jetson'
+        env:
+          NGC_API_KEY: ${{ secrets.NGC_API_KEY }}
+        run: |
+          if [ -z "${NGC_API_KEY}" ]; then
+            echo "NGC_API_KEY is unset; skipping nvcr.io login"
+            exit 0
+          fi
+          printf '%s' "${NGC_API_KEY}" | docker login nvcr.io --username '$oauthtoken' --password-stdin
 
       - name: Build and push
         env:
