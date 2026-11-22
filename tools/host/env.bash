@@ -59,9 +59,35 @@ ws_load_config() {
     export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
     export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
     # The container user gets the host user's ids so bind-mounted files keep
-    # their owner.
-    WS_UID="$(id -u)"
-    WS_GID="$(id -g)"
+    # their owner. Override with WS_UID/WS_GID when publishing a shared image
+    # (CI uses 1000 so a typical Pi user matches).
+    WS_UID="${WS_UID:-$(id -u)}"
+    WS_GID="${WS_GID:-$(id -g)}"
     export WS_UID WS_GID
     export COMPOSE_PROJECT_NAME="${PROJECT}"
+
+    # Registry for `just push` / `just pull`. IMAGE_REGISTRY in project.env or
+    # .env wins; otherwise ghcr.io/<github-owner> from the origin remote.
+    if [ -z "${IMAGE_REGISTRY:-}" ]; then
+        IMAGE_REGISTRY="$(ws_default_image_registry || true)"
+    fi
+    export IMAGE_REGISTRY="${IMAGE_REGISTRY:-}"
+}
+
+# ghcr.io/<owner> from origin, or empty when the remote is not GitHub.
+ws_default_image_registry() {
+    local url owner
+    url="$(git -C "${WS_HOST_ROOT}" remote get-url origin 2>/dev/null || true)"
+    [ -n "${url}" ] || return 1
+    owner="$(printf '%s\n' "${url}" | sed -nE 's#.*(github\.com[:/])([^/]+)/.*#\2#p')"
+    [ -n "${owner}" ] || return 1
+    # GHCR repository names must be lowercase.
+    printf 'ghcr.io/%s\n' "$(printf '%s' "${owner}" | tr '[:upper:]' '[:lower:]')"
+}
+
+# Full remote image name: <registry>/<project>-ws:<device>
+ws_remote_image() {
+    [ -n "${IMAGE_REGISTRY:-}" ] ||
+        ws_die "IMAGE_REGISTRY is not set. Add it to project.env (e.g. ghcr.io/myuser) or set a GitHub origin remote."
+    printf '%s/%s-ws:%s\n' "${IMAGE_REGISTRY}" "${PROJECT}" "${WS_DEVICE}"
 }

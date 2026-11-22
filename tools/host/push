@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Tag the local device image and push it to the container registry (GHCR by
+# default). Build it first with `just image` (on a fast machine or in CI).
+#
+# Usage: tools/host/push
+# Login once:  echo "$GITHUB_TOKEN" | docker login ghcr.io -u USER --password-stdin
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+local_image="${PROJECT}-ws:${WS_DEVICE}"
+remote_image="$(ws_remote_image)"
+
+docker image inspect "${local_image}" >/dev/null 2>&1 ||
+    ws_die "image '${local_image}' does not exist. Run: just image"
+
+ws_log "Pushing ${local_image} -> ${remote_image}"
+docker tag "${local_image}" "${remote_image}"
+docker push "${remote_image}"
+ws_log "Pushed ${remote_image}"
+echo "On the device: just pull && just up"

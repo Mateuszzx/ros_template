@@ -19,6 +19,14 @@ setup device="":
 image *args:
     tools/host/image {{args}}
 
+# Push the local image to the registry (GHCR). On a PC: WS_DEVICE=rpi just image && just push
+push:
+    tools/host/push
+
+# Pull a prebuilt image and tag it locally (skip `just image` on the Pi)
+pull:
+    tools/host/pull
+
 # Start the container
 up:
     -@xhost +local:docker >/dev/null 2>&1

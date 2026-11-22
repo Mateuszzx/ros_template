@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Pull the prebuilt device image from the registry and tag it as the local
+# name compose expects (${PROJECT}-ws:${WS_DEVICE}), so the Pi (or any machine)
+# does not have to build it.
+#
+# Usage: tools/host/pull
+# Public packages need no login. Private ones: docker login ghcr.io
+set -euo pipefail
+
+# shellcheck source=env.bash
+source "$(dirname "${BASH_SOURCE[0]}")/env.bash"
+ws_load_config
+
+local_image="${PROJECT}-ws:${WS_DEVICE}"
+remote_image="$(ws_remote_image)"
+
+ws_log "Pulling ${remote_image}"
+docker pull "${remote_image}"
+docker tag "${remote_image}" "${local_image}"
+ws_log "Tagged as ${local_image}"
+echo "Next: just up && just build"

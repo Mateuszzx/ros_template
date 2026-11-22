@@ -1,0 +1,92 @@
+name: Publish images
+
+# Build selected device images and push them to GHCR (`just pull` on the
+# machine). Not on every push — run by hand from the Actions tab.
+#
+#   Devices: rpi | pc | pc-gpu | jetson | ci
+#   Example input:  rpi pc
+on:
+  workflow_dispatch:
+    inputs:
+      devices:
+        description: "Devices to build (space-separated): rpi pc pc-gpu jetson ci"
+        required: true
+        default: "rpi"
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-images-${{ github.ref }}-${{ github.event.inputs.devices }}
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.plan.outputs.include }}
+    steps:
+      - id: plan
+        env:
+          DEVICES: ${{ inputs.devices }}
+        run: |
+          set -euo pipefail
+          include='[]'
+          for device in ${DEVICES}; do
+            case "${device}" in
+              rpi|jetson) runner=ubuntu-24.04-arm ;;
+              pc|pc-gpu|ci) runner=ubuntu-latest ;;
+              *)
+                echo "::error::unknown device '${device}' (want: rpi pc pc-gpu jetson ci)"
+                exit 1
+                ;;
+            esac
+            include="$(jq -cn --argjson acc "${include}" --arg d "${device}" --arg r "${runner}" \
+              '$acc + [{device:$d, runner:$r}]')"
+          done
+          echo "include=${include}" >> "${GITHUB_OUTPUT}"
+          echo "Building: ${include}"
+
+  publish:
+    name: ${{ matrix.device }}
+    needs: matrix
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.matrix.outputs.include) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: extractions/setup-just@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to NGC (Jetson / Isaac ROS base)
+        if: matrix.device == 'jetson' && secrets.NGC_API_KEY != ''
+        uses: docker/login-action@v3
+        with:
+          registry: nvcr.io
+          username: '$oauthtoken'
+          password: ${{ secrets.NGC_API_KEY }}
+
+      - name: Build and push
+        env:
+          IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+          WS_UID: "1000"
+          WS_GID: "1000"
+        run: |
+          IMAGE_REGISTRY="$(printf '%s' "${IMAGE_REGISTRY}" | tr '[:upper:]' '[:lower:]')"
+          export IMAGE_REGISTRY
+          just setup "${{ matrix.device }}"
+          just image
+          just push

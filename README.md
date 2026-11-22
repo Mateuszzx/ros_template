@@ -236,6 +236,41 @@ The `ci` device uses `ros:*-ros-base` on amd64 (no desktop-full, no arm64
 emulation, no Jetson). Dependabot (`.github/dependabot.yml`) opens weekly PRs
 for Actions and for the pins in `docker/requirements.txt`.
 
+### Prebuilt images (GHCR)
+
+When you want a machine to skip `just image`, publish from the Actions tab:
+**Publish images** → choose devices (space-separated), e.g. `rpi`, `pc jetson`,
+or `rpi pc pc-gpu`.
+
+Images go to `ghcr.io/<owner>/<project>-ws:<device>`.
+
+| Device   | Runner   | Notes                                      |
+| -------- | -------- | ------------------------------------------ |
+| `rpi`    | arm64    | lean `ros-base`                            |
+| `pc`     | amd64    | desktop-full (large)                       |
+| `pc-gpu` | amd64    | same image family as `pc`; runtime needs NVIDIA |
+| `jetson` | arm64    | Isaac ROS base; set repo secret `NGC_API_KEY` if NGC requires login |
+| `ci`     | amd64    | lean image used by CI                      |
+
+Or from a PC:
+
+```bash
+WS_DEVICE=rpi just image
+WS_DEVICE=rpi just push    # needs: docker login ghcr.io
+```
+
+On the device:
+
+```bash
+just setup rpi             # or pc / jetson / …
+just pull
+just up && just build
+```
+
+`IMAGE_REGISTRY` defaults to `ghcr.io/<github-owner>` from `origin`. Published
+images use uid/gid 1000. After the first push, set the GHCR package to Public
+if others should pull without a token.
+
 ## Starting a new project
 
 This repository is a [GitHub template](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template).
