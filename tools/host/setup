@@ -56,7 +56,10 @@ Install the NVIDIA Container Toolkit, or run: just setup pc"
 fi
 
 echo "${device}" >"${WS_HOST_ROOT}/.device"
-WS_DEVICE="${device}" ws_load_config
+# Assign before the call: a temporary VAR=value prefix is restored after the
+# function returns, which would leave WS_DEVICE unbound under set -u.
+WS_DEVICE="${device}"
+ws_load_config
 
 # Per-machine config: copy each template once so it can be edited locally.
 copy_local_config() {
