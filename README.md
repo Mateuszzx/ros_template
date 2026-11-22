@@ -30,7 +30,8 @@ project.env        project name, ROS distro, RMW, domain ID, shell
 devices/           <device>.env and an optional <device>.compose.yaml
 deps.repos         third-party source repositories, built into the image
 compose.yaml       the container, the same for every device
-docker/            Dockerfile, dependency installers, entrypoint, zsh setup
+docker/            Dockerfile, requirements.txt, entrypoint, zsh setup
+.github/           CI workflow and Dependabot
 tools/host/        scripts run on the host (called by the justfile)
 tools/bin/         ws-* scripts run in the container
 tools/shell/       commands of the interactive shell
@@ -49,6 +50,7 @@ src/               the ROS packages
 | `pc-gpu` | PC with an NVIDIA GPU    | `osrf/ros:*-desktop-full` | everything, `demo_desktop pc.launch.py` |
 | `rpi`    | Raspberry Pi (arm64)     | `ros:*-ros-base`          | `demo_bringup`, `robot.launch.py`   |
 | `jetson` | NVIDIA Jetson (arm64)    | Isaac ROS Dev Base        | `demo_bringup`, `robot.launch.py`   |
+| `ci`     | GitHub Actions (amd64)   | `ros:*-ros-base`          | everything (checks only)            |
 
 A device is a file `devices/<name>.env`:
 
@@ -218,12 +220,31 @@ clang-format and a few file checks. `git commit --no-verify` skips it, and
 `git config --unset core.hooksPath` turns it off.
 
 The versions of ruff, ty and pre-commit are pinned in
-`docker/python-tools.txt`. clang-tidy and clang-format come from the base
+`docker/requirements.txt`. clang-tidy and clang-format come from the base
 image's Ubuntu release.
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) on every push and pull request to
+`main`:
+
+1. ShellCheck on the host and container scripts
+2. `just setup ci` → `just image` → `just build` → `just lint` → `just test`
+3. `pre-commit` on every file
+
+The `ci` device uses `ros:*-ros-base` on amd64 (no desktop-full, no arm64
+emulation, no Jetson). Dependabot (`.github/dependabot.yml`) opens weekly PRs
+for Actions and for the pins in `docker/requirements.txt`.
 
 ## Starting a new project
 
-1. Set `PROJECT` in `project.env`. It names the container, the image and the
-   user inside the container.
-2. Replace the `demo_*` packages in `src/` with your own.
-3. Point `LAUNCH` in the device files at your launch files.
+This repository is a [GitHub template](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template).
+On GitHub: **Use this template** → create the new repository, then clone it.
+
+```bash
+# after cloning the new repo:
+# 1. Set PROJECT (and optionally ROS_DISTRO) in project.env
+# 2. Replace the demo_* packages in src/ with your own
+# 3. Point LAUNCH in devices/*.env at your launch files
+just setup && just image && just up && just build
+```

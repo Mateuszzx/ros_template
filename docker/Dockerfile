@@ -50,14 +50,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && (rosdep init 2>/dev/null || true) \
     && rm -rf /var/lib/apt/lists/*
 
-# ruff, ty and pre-commit, at the versions pinned in docker/python-tools.txt.
+# ruff, ty and pre-commit, at the versions pinned in docker/requirements.txt.
 # They get their own virtual environment, because their dependencies clash
 # with the apt-installed Python packages that ROS and colcon use. Only the
 # commands are linked onto PATH, not the environment's python and pip.
-COPY docker/python-tools.txt /opt/ws-image/python-tools.txt
+COPY docker/requirements.txt /opt/ws-image/requirements.txt
 RUN python3 -m venv /opt/ws-image/python-tools \
     && /opt/ws-image/python-tools/bin/pip install --no-cache-dir \
-        -r /opt/ws-image/python-tools.txt \
+        -r /opt/ws-image/requirements.txt \
     && find /opt/ws-image/python-tools/bin -type f -executable \
         ! -name 'python*' ! -name 'pip*' ! -name 'activate*' \
         -exec ln -s -t /usr/local/bin {} +

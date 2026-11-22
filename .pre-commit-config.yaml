@@ -4,7 +4,7 @@
 # To run them on every file:  just run pre-commit run --all-files
 #
 # Every hook uses a tool installed in the workspace image, at the version set
-# in docker/python-tools.txt, so the hooks download nothing when they run.
+# in docker/requirements.txt, so the hooks download nothing when they run.
 # clang-tidy is not a hook, because it needs a built workspace; `lint` runs it.
 
 # Vendored fzf shell scripts are kept as published.
