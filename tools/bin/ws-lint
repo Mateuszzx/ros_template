@@ -7,7 +7,7 @@
 # A query selects every package whose name contains it. Without queries, every
 # package is checked. Exits non-zero when a check reports a problem.
 #
-# ruff is configured in ruff.toml, clang-tidy in .clang-tidy.
+# ruff is configured in ruff.toml, ty in ty.toml, clang-tidy in .clang-tidy.
 #
 # ty finds imports through the sourced ROS environment (other workspace
 # packages and generated messages need a build). clang-tidy needs
@@ -52,6 +52,10 @@ EOF
 python_paths=()
 cpp_packages=()
 while IFS=: read -r name path; do
+    # Third-party trees under vendor/ are not ours to check in CI.
+    case "${path}" in
+        */vendor/*|vendor/*) continue ;;
+    esac
     if has_files "${path}" py; then
         python_paths+=("${path}")
     fi
@@ -69,14 +73,14 @@ status=0
 
 if [ ${#python_paths[@]} -gt 0 ]; then
     echo "ruff check:"
-    ruff check "${python_paths[@]}" || status=1
+    ruff check --force-exclude "${python_paths[@]}" || status=1
     echo "ruff format --check:"
-    ruff format --check "${python_paths[@]}" || {
+    ruff format --check --force-exclude "${python_paths[@]}" || {
         status=1
         echo "Run 'format' to fix the formatting."
     }
     echo "ty check:"
-    ty check "${python_paths[@]}" || status=1
+    ty check --force-exclude "${python_paths[@]}" || status=1
 fi
 
 for package in "${cpp_packages[@]}"; do

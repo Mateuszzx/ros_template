@@ -36,7 +36,7 @@ tools/host/        scripts run on the host (called by the justfile)
 tools/bin/         ws-* scripts run in the container
 tools/shell/       commands of the interactive shell
 tools/git-hooks/   git hooks, enabled by `just setup`
-ruff.toml, .clang-tidy, .pre-commit-config.yaml, .editorconfig
+ruff.toml, ty.toml, .clang-tidy, .pre-commit-config.yaml, .editorconfig
                    settings of the code checks and of the editor
 config/            Cyclone DDS and internet-forward templates; local copies from setup
 src/               the ROS packages
@@ -201,16 +201,16 @@ host, where the tests are `just test`.
 | Tool         | Checks                          | Settings      |
 | ------------ | ------------------------------- | ------------- |
 | ruff         | Python lint rules and formatting | `ruff.toml`   |
-| ty           | Python types                    | defaults      |
+| ty           | Python types                    | `ty.toml`     |
 | clang-tidy   | C/C++                           | `.clang-tidy` |
 | clang-format | C/C++ formatting                | defaults      |
 
-`lint` runs ruff, ty and clang-tidy on whole packages (clang-tidy skips
-`vendor/`). Build the workspace first: ty finds other workspace packages and
-generated messages through the built workspace, and clang-tidy needs the
-compile commands the build writes. `.clang-tidy` is tuned for ROS (no
-`performance-*` / `clang-diagnostic-*` flood from SharedPtr callbacks and
-deprecated ROS headers).
+`lint` runs ruff, ty and clang-tidy on whole packages and skips `vendor/`.
+Build the workspace first: ty finds other workspace packages and generated
+messages through the built workspace, and clang-tidy needs the compile
+commands the build writes. Defaults are tuned for ROS: ruff keeps the classic
+E/F set plus I/B/UP; clang-tidy omits `performance-*` / `clang-diagnostic-*`
+noise from SharedPtr callbacks and deprecated ROS headers.
 
 `just lint`, `just format` and the pre-commit hook use the tools from the
 image. They work with the development container up, or in a one-shot

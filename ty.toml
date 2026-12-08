@@ -1,0 +1,15 @@
+# Type-check settings used by `lint` (ty check).
+#
+# ROS Python stubs sometimes lag the runtime. Add project-specific ignores
+# under [[overrides]] as needed.
+
+[src]
+exclude = ["**/vendor/**"]
+
+[analysis]
+# Present on the ROS runtime, missing from some installed stubs.
+allowed-unresolved-imports = [
+  "tf2_ros.TransformException",
+  "tf2_ros.LookupException",
+  "tf2_ros.ConnectivityException",
+]

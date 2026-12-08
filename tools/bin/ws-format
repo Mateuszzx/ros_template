@@ -37,8 +37,8 @@ done < <(find src -type f \
 
 if [ ${#python_files[@]} -gt 0 ]; then
     echo "Formatting ${#python_files[@]} Python files:"
-    ruff check --quiet --select I --fix "${python_files[@]}"
-    ruff format "${python_files[@]}"
+    ruff check --force-exclude --quiet --select I --fix "${python_files[@]}"
+    ruff format --force-exclude "${python_files[@]}"
 fi
 
 if [ ${#cpp_files[@]} -gt 0 ]; then

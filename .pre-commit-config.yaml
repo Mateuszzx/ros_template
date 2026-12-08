@@ -65,7 +65,7 @@ repos:
       # ws-run sources ROS and the workspace, where ty looks up the imports.
       - id: ty
         name: ty check
-        entry: ws-run ty check
+        entry: ws-run ty check --force-exclude
         language: system
         types_or: [python, pyi]
         require_serial: true

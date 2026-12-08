@@ -3,7 +3,11 @@
 # Kept with the other workspace caches, which git and Docker ignore.
 cache-dir = ".cache/ruff"
 
+# Vendored trees are published upstream; they are not ours to restyle.
+extend-exclude = ["**/vendor/**"]
+
 [lint]
-# Added to ruff's default rules: import order (I), likely bugs (B) and
-# outdated syntax (UP).
-extend-select = ["I", "B", "UP"]
+# Pin the classic E/F defaults explicitly. Ruff 0.16+ enables hundreds of
+# extra rules by default; this workspace only opts into import order (I),
+# likely bugs (B), and outdated syntax (UP) on top of E/F.
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
