@@ -83,6 +83,13 @@ for package in "${cpp_packages[@]}"; do
     name="${package%%:*}"
     path="${package#*:}"
     echo "clang-tidy ${name}:"
+    # Third-party trees under vendor/ are not ours to tidy in CI.
+    case "${path}" in
+        */vendor/*|vendor/*)
+            echo "skipped (vendor)"
+            continue
+            ;;
+    esac
     if [ ! -f "build/${name}/compile_commands.json" ]; then
         echo "skipped (no compile commands; run 'build ${name}' first)"
         continue

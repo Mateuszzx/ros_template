@@ -205,9 +205,12 @@ host, where the tests are `just test`.
 | clang-tidy   | C/C++                           | `.clang-tidy` |
 | clang-format | C/C++ formatting                | defaults      |
 
-`lint` runs ruff, ty and clang-tidy on whole packages. Build the workspace
-first: ty finds other workspace packages and generated messages through the
-built workspace, and clang-tidy needs the compile commands the build writes.
+`lint` runs ruff, ty and clang-tidy on whole packages (clang-tidy skips
+`vendor/`). Build the workspace first: ty finds other workspace packages and
+generated messages through the built workspace, and clang-tidy needs the
+compile commands the build writes. `.clang-tidy` is tuned for ROS (no
+`performance-*` / `clang-diagnostic-*` flood from SharedPtr callbacks and
+deprecated ROS headers).
 
 `just lint`, `just format` and the pre-commit hook use the tools from the
 image. They work with the development container up, or in a one-shot
@@ -229,8 +232,9 @@ GitHub Actions (`.github/workflows/ci.yml`) on every push and pull request to
 `main`:
 
 1. ShellCheck on the host and container scripts
-2. `just setup ci` → `just image` → `just build` → `just lint` → `just test`
-3. `pre-commit` on every file
+2. Free disk space on the runner (`.github/free-disk.sh`)
+3. `just setup ci` → `just image` → `just build` → `just lint` → `just test`
+4. `pre-commit` on every file
 
 The `ci` device uses `ros:*-ros-base` on amd64 (no desktop-full, no arm64
 emulation, no Jetson). Dependabot (`.github/dependabot.yml`) opens weekly PRs

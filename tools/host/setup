@@ -50,7 +50,7 @@ docker info >/dev/null 2>&1 ||
 
 override="${WS_HOST_ROOT}/devices/${device}.compose.yaml"
 if [ -f "${override}" ] && grep -q 'runtime: *nvidia' "${override}" &&
-    ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; then
+    ! grep -q '"nvidia"' < <(docker info --format '{{json .Runtimes}}' 2>/dev/null); then
     ws_die "device '${device}' needs the NVIDIA container runtime, which Docker does not have.
 Install the NVIDIA Container Toolkit, or run: just setup pc"
 fi

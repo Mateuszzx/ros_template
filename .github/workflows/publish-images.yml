@@ -66,6 +66,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Free disk space
+        run: bash .github/free-disk.sh
+
       - uses: extractions/setup-just@v3
 
       - name: Log in to GHCR

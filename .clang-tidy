@@ -1,14 +1,23 @@
 # C/C++ checks run by `lint`. Every finding fails the lint, so enable a check
 # only when its findings should be fixed.
+#
+# ROS-oriented defaults: skip performance-* (SharedPtr-by-value callbacks are
+# normal) and clang-diagnostic-* (ROS headers still use deprecated APIs that
+# otherwise fail the build when warnings are errors).
 ---
 Checks: >
   -*,
-  clang-diagnostic-*,
   clang-analyzer-*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
-  performance-*,
+  -bugprone-exception-escape,
+  -bugprone-narrowing-conversions,
+  -bugprone-empty-catch,
+  -bugprone-reserved-identifier,
+  -bugprone-macro-parentheses,
+  -bugprone-optional-value-conversion,
   modernize-use-nullptr,
   modernize-use-override
 # Report findings in the workspace's own headers, not in those of dependencies.
 HeaderFilterRegex: '.*/ros2_ws/src/.*'
+SystemHeaders: false

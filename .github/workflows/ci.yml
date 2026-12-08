@@ -18,7 +18,7 @@ jobs:
 
       - name: Run ShellCheck
         run: |
-          scripts=(tools/host/* tools/bin/* tools/git-hooks/* tools/lib/*.bash docker/*.sh)
+          scripts=(tools/host/* tools/bin/* tools/git-hooks/* tools/lib/*.bash docker/*.sh .github/free-disk.sh)
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable \
             -x -P SCRIPTDIR -s bash "${scripts[@]}"
 
@@ -28,6 +28,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+
+      - name: Free disk space
+        run: bash .github/free-disk.sh
 
       - uses: extractions/setup-just@v3
 
