@@ -14,6 +14,7 @@ fi
 
 export WS_CACHE="${WS_CACHE:-${WS_ROOT}/.cache/ws}"
 export RCUTILS_COLORIZED_OUTPUT="${RCUTILS_COLORIZED_OUTPUT:-1}"
+export ROS2CLI_COLOR_OUTPUT="${ROS2CLI_COLOR_OUTPUT:-1}"
 
 case ":${PATH}:" in
     *":${WS_ROOT}/tools/bin:"*) ;;
